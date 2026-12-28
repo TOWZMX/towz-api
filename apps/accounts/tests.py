@@ -463,3 +463,43 @@ class SesionesTests(Base):
         self.assertEqual(self.c.delete("/api/auth/me/", {"confirmacion": "ELIMINAR", "password": PW}, format="json").status_code, 204)
         self.c.credentials()
         self.assertFalse(self.refresh_ok(t))
+
+
+class RestablecerPasswordTests(TestCase):
+    def run_cmd(self, **env):
+        from django.core.management import call_command
+        from io import StringIO
+
+        out = StringIO()
+        with mock.patch.dict("os.environ", env, clear=False):
+            call_command("restablecer_password", stdout=out, stderr=out)
+        return out.getvalue()
+
+    def login(self, correo, password):
+        return APIClient().post("/api/auth/login/", {"correo": correo, "password": password, "app": "central"}, format="json").status_code
+
+    def test_does_nothing_without_variables(self):
+        Usuario.objects.create_superuser("a@towz.mx", "una-clave-larga-9", nombre_pila="A", correo_verificado=True)
+        self.run_cmd(RESET_PASSWORD_EMAIL="", RESET_PASSWORD_NEW="")
+        self.assertEqual(self.login("a@towz.mx", "una-clave-larga-9"), 200)
+
+    def test_sets_the_new_password_on_an_existing_superuser(self):
+        Usuario.objects.create_superuser("a@towz.mx", "una-clave-larga-9", nombre_pila="A", correo_verificado=True)
+        self.run_cmd(RESET_PASSWORD_EMAIL="A@Towz.mx", RESET_PASSWORD_NEW="otra-clave-larga-9")
+        self.assertEqual(self.login("a@towz.mx", "otra-clave-larga-9"), 200)
+        self.assertEqual(self.login("a@towz.mx", "una-clave-larga-9"), 401)
+
+    def test_missing_account_is_not_created_unless_asked(self):
+        out = self.run_cmd(RESET_PASSWORD_EMAIL="x@towz.mx", RESET_PASSWORD_NEW="otra-clave-larga-9")
+        self.assertFalse(Usuario.objects.exists())
+        self.assertIn("no existe", out)
+        self.run_cmd(RESET_PASSWORD_EMAIL="x@towz.mx", RESET_PASSWORD_NEW="otra-clave-larga-9", RESET_PASSWORD_CREAR_SUPERUSUARIO="true")
+        self.assertEqual(Usuario.objects.get().rol, "superusuario")
+        self.assertEqual(self.login("x@towz.mx", "otra-clave-larga-9"), 200)
+
+    def test_weak_password_and_non_admin_accounts_are_refused(self):
+        Usuario.objects.create_user("c@x.com", "una-clave-larga-9", nombre_pila="C", rol="cliente")
+        out = self.run_cmd(RESET_PASSWORD_EMAIL="c@x.com", RESET_PASSWORD_NEW="otra-clave-larga-9")
+        self.assertIn("solo cuentas", out)
+        out = self.run_cmd(RESET_PASSWORD_EMAIL="c@x.com", RESET_PASSWORD_NEW="12345678")
+        self.assertIn("rechazada", out)
