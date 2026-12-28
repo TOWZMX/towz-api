@@ -5,7 +5,7 @@ from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
 
-from apps.accounts.models import Organizacion, RolUsuario
+from apps.accounts.models import Organizacion, RolUsuario, Usuario
 from apps.audit.models import AuditoriaLog
 from apps.billing import payouts
 from apps.billing.models import EstatusPagoSocio, MovimientoCuentaCorriente, PagoSocio, TipoMovimiento
@@ -361,6 +361,18 @@ class SemillaDemoTests(TestCase):
         self.assertEqual(Orden.objects.count(), 8)  # 3 card trips + 3 government + 2 company credit trips
         r = payouts.generar(timezone.localdate(), simular=True).organizaciones[0]
         self.assertEqual((r.resultado, r.ordenes, r.bruto), ("simulado", 3, D("2700.00")))
+
+    def test_demo_superuser_exists_and_opens_central_with_the_demo_password(self):
+        from io import StringIO
+        from unittest import mock
+        from rest_framework.test import APIClient
+        with mock.patch.dict("os.environ", self.ENV):
+            call_command("seed_demo", stdout=StringIO())
+            call_command("seed_demo", stdout=StringIO())
+        u = Usuario.objects.get(correo="superusuario@demo.towz")
+        self.assertEqual((u.rol, u.is_superuser), ("superusuario", True))
+        r = APIClient().post("/api/auth/login/", {"correo": "superusuario@demo.towz", "password": self.ENV["DEMO_PASSWORD"], "app": "central"}, format="json")
+        self.assertEqual(r.status_code, 200)
 
     def test_a_paid_demo_credit_order_joins_the_payout(self):
         from io import StringIO
