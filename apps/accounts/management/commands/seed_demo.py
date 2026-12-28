@@ -22,6 +22,8 @@ CUENTAS = [
     ("operador@demo.towz", RolUsuario.OPERADOR, "Omar", "Operador Demo", "8111112222"),
     ("admin@demo.towz", RolUsuario.ADMIN, "Alma", "Admin Demo", "8133334444"),
     ("cabina@demo.towz", RolUsuario.SERVICIO_CLIENTE, "Carla", "Cabina Demo", "8155556666"),
+    # Entra al Panel de Central (flotillas, tarifas, facturas globales). Solo existe donde corre la demo.
+    ("superusuario@demo.towz", RolUsuario.SUPERUSUARIO, "Sofía", "Super Demo", "8177778888"),
 ]
 
 
@@ -81,11 +83,13 @@ class Command(BaseCommand):
                 extra = {}
                 if rol in (RolUsuario.SOCIO_FLOTILLA, RolUsuario.OPERADOR):
                     extra["organizacion"] = org
-                u = Usuario.objects.create_user(correo, password, rol=rol, nombre_pila=nombre, apellidos=apellidos, telefono=tel,
-                                                correo_verificado=True, **extra)
+                crear = Usuario.objects.create_superuser if rol == RolUsuario.SUPERUSUARIO else Usuario.objects.create_user
+                u = crear(correo, password, rol=rol, nombre_pila=nombre, apellidos=apellidos, telefono=tel,
+                          correo_verificado=True, **extra)
             else:
                 u.set_password(password)
                 u.correo_verificado = True
+                u.activo = True
                 u.save()
             cuentas[rol] = u
         # El socio decide cuánto gana su conductor: 40% de la parte del socio
